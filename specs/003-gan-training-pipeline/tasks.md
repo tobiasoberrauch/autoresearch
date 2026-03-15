@@ -17,10 +17,10 @@
 
 **Purpose**: Create new model and service files, directory structure
 
-- [ ] T001 Create TrainingRun SQLAlchemy model in src/models/training_run.py — fields: id, model_path, material_domain, epochs_completed, epochs_requested, batch_size, learning_rate, critic_loss_final, generator_loss_final, dataset_size, ingredient_count, ingredient_names (JSONB), status, started_at, completed_at
-- [ ] T002 Register TrainingRun model in src/models/__init__.py
-- [ ] T003 Generate Alembic migration for training_runs table: `alembic revision --autogenerate -m "add training_runs table"`
-- [ ] T004 Create models/gan/ directory for saved model weights with .gitkeep
+- [x] T001 Create TrainingRun SQLAlchemy model in src/models/training_run.py — fields: id, model_path, material_domain, epochs_completed, epochs_requested, batch_size, learning_rate, critic_loss_final, generator_loss_final, dataset_size, ingredient_count, ingredient_names (JSONB), status, started_at, completed_at
+- [x] T002 Register TrainingRun model in src/models/__init__.py
+- [x] T003 Generate Alembic migration for training_runs table: `alembic revision --autogenerate -m "add training_runs table"`
+- [x] T004 Create models/gan/ directory for saved model weights with .gitkeep
 
 **Checkpoint**: New model registered and migrated. Ready for service layer.
 
@@ -32,9 +32,9 @@
 
 **⚠️ CRITICAL**: No user story CLI work can begin until these services exist
 
-- [ ] T005 Create IngredientService in src/services/ingredient_service.py — async CRUD using existing Ingredient model: create_from_csv(file_path), add(name, category, cas_number), remove(name), list_all(category_filter), get_by_name(name), get_or_create(name, category)
-- [ ] T006 [P] Create FormulationImportService in src/services/formulation_import.py — async import from wide-format CSV using pandas: parse_csv(file_path), validate_row(percentages, tolerance), create_formulation(row, ingredients, domain), import_file(file_path, domain, tolerance), get_stats()
-- [ ] T007 [P] Create TrainingService in src/services/training_service.py — orchestrate GAN training using existing GANTrainer: load_training_data(domain), train(epochs, batch_size, lr, domain, resume), save_checkpoint(training_run, model), load_latest_model(domain), get_training_runs()
+- [x] T005 Create IngredientService in src/services/ingredient_service.py — async CRUD using existing Ingredient model: create_from_csv(file_path), add(name, category, cas_number), remove(name), list_all(category_filter), get_by_name(name), get_or_create(name, category)
+- [x] T006 [P] Create FormulationImportService in src/services/formulation_import.py — async import from wide-format CSV using pandas: parse_csv(file_path), validate_row(percentages, tolerance), create_formulation(row, ingredients, domain), import_file(file_path, domain, tolerance), get_stats()
+- [x] T007 [P] Create TrainingService in src/services/training_service.py — orchestrate GAN training using existing GANTrainer: load_training_data(domain), train(epochs, batch_size, lr, domain, resume), save_checkpoint(training_run, model), load_latest_model(domain), get_training_runs()
 
 **Checkpoint**: Foundation ready — user story CLI implementation can begin
 
@@ -48,11 +48,11 @@
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Add `ingredients` subcommand to cli.py with subparsers: `create --file`, `add <name> --category --cas`, `list [--category]`, `remove <name>`
-- [ ] T009 [US1] Implement `cmd_ingredients_create` in cli.py — parse CSV (name,category,cas_number columns), call IngredientService.create_from_csv(), print import summary
-- [ ] T010 [US1] Implement `cmd_ingredients_add` in cli.py — call IngredientService.add(), handle duplicate warning
-- [ ] T011 [US1] Implement `cmd_ingredients_list` in cli.py — call IngredientService.list_all(), format as table with Name/Category/CAS columns
-- [ ] T012 [US1] Implement `cmd_ingredients_remove` in cli.py — call IngredientService.remove(), warn if formulations reference this ingredient
+- [x] T008 [US1] Add `ingredients` subcommand to cli.py with subparsers: `create --file`, `add <name> --category --cas`, `list [--category]`, `remove <name>`
+- [x] T009 [US1] Implement `cmd_ingredients_create` in cli.py — parse CSV (name,category,cas_number columns), call IngredientService.create_from_csv(), print import summary
+- [x] T010 [US1] Implement `cmd_ingredients_add` in cli.py — call IngredientService.add(), handle duplicate warning
+- [x] T011 [US1] Implement `cmd_ingredients_list` in cli.py — call IngredientService.list_all(), format as table with Name/Category/CAS columns
+- [x] T012 [US1] Implement `cmd_ingredients_remove` in cli.py — call IngredientService.remove(), warn if formulations reference this ingredient
 
 **Checkpoint**: `cli.py ingredients create/add/list/remove` all functional with PostgreSQL persistence
 
@@ -66,11 +66,11 @@
 
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Add `data` subcommand to cli.py with subparsers: `import --file --domain --tolerance`, `use-db --domain`, `stats`
-- [ ] T014 [US2] Implement `cmd_data_import` in cli.py — read wide-format CSV with pandas, validate each row (percentages sum ≈ 100%), auto-add unknown ingredients (category="unknown") via IngredientService.get_or_create(), call FormulationImportService.import_file(), print import summary with counts and auto-added ingredients
-- [ ] T015 [US2] Implement `cmd_data_use_db` in cli.py — query existing MaterialFormulation records by domain, report count of formulations available for training
-- [ ] T016 [US2] Implement `cmd_data_stats` in cli.py — call FormulationImportService.get_stats(), display: total formulations, unique ingredients, top ingredients by frequency, percentage ranges per ingredient
-- [ ] T017 [US2] Handle edge cases in FormulationImportService: empty CSV, all-unknown ingredients, percentage sum normalization within tolerance, skip rows with negative values
+- [x] T013 [US2] Add `data` subcommand to cli.py with subparsers: `import --file --domain --tolerance`, `use-db --domain`, `stats`
+- [x] T014 [US2] Implement `cmd_data_import` in cli.py — read wide-format CSV with pandas, validate each row (percentages sum ≈ 100%), auto-add unknown ingredients (category="unknown") via IngredientService.get_or_create(), call FormulationImportService.import_file(), print import summary with counts and auto-added ingredients
+- [x] T015 [US2] Implement `cmd_data_use_db` in cli.py — query existing MaterialFormulation records by domain, report count of formulations available for training
+- [x] T016 [US2] Implement `cmd_data_stats` in cli.py — call FormulationImportService.get_stats(), display: total formulations, unique ingredients, top ingredients by frequency, percentage ranges per ingredient
+- [x] T017 [US2] Handle edge cases in FormulationImportService: empty CSV, all-unknown ingredients, percentage sum normalization within tolerance, skip rows with negative values
 
 **Checkpoint**: `cli.py data import/use-db/stats` all functional. Training data ready.
 
@@ -84,12 +84,12 @@
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Add `train` subcommand to cli.py with args: `--epochs`, `--batch-size`, `--lr`, `--domain`, `--resume`, `--output`
-- [ ] T019 [US3] Implement `cmd_train` in cli.py — load training data via TrainingService.load_training_data(), validate minimum 50 formulations (FR-014), call TrainingService.train() with progress callback
-- [ ] T020 [US3] Update GANTrainer.train() in src/generative/gan/trainer.py — add progress_callback parameter that receives (epoch, epochs_total, critic_loss, gen_loss) after each epoch for CLI display
-- [ ] T021 [US3] Implement checkpoint save in TrainingService — after training completes, save model to models/gan/{domain}_{epochs}ep_{date}.pt, create TrainingRun DB record
-- [ ] T022 [US3] Implement `--resume` in TrainingService — load latest TrainingRun for domain, load weights from model_path, continue training for additional epochs, update TrainingRun record
-- [ ] T023 [US3] Handle training interruption (KeyboardInterrupt) — save partial checkpoint with status="interrupted", record epochs_completed
+- [x] T018 [US3] Add `train` subcommand to cli.py with args: `--epochs`, `--batch-size`, `--lr`, `--domain`, `--resume`, `--output`
+- [x] T019 [US3] Implement `cmd_train` in cli.py — load training data via TrainingService.load_training_data(), validate minimum 50 formulations (FR-014), call TrainingService.train() with progress callback
+- [x] T020 [US3] Update GANTrainer.train() in src/generative/gan/trainer.py — add progress_callback parameter that receives (epoch, epochs_total, critic_loss, gen_loss) after each epoch for CLI display
+- [x] T021 [US3] Implement checkpoint save in TrainingService — after training completes, save model to models/gan/{domain}_{epochs}ep_{date}.pt, create TrainingRun DB record
+- [x] T022 [US3] Implement `--resume` in TrainingService — load latest TrainingRun for domain, load weights from model_path, continue training for additional epochs, update TrainingRun record
+- [x] T023 [US3] Handle training interruption (KeyboardInterrupt) — save partial checkpoint with status="interrupted", record epochs_completed
 
 **Checkpoint**: `cli.py train` works with progress display, checkpoint save/resume, and DB tracking
 
@@ -103,12 +103,12 @@
 
 ### Implementation for User Story 4
 
-- [ ] T024 [US4] Update `generate` subcommand in cli.py — add `--model`, `--simulate`, `--export`, `--exclude` (repeatable), `--require` (repeatable) args
-- [ ] T025 [US4] Implement trained model loading in cmd_generate — load latest TrainingRun from DB, instantiate GenerativeEngine with model_path and ingredient_names from TrainingRun record
-- [ ] T026 [US4] Update GenerativeEngine.__init__() in src/generative/engine.py — accept optional model_path parameter, load weights if provided, use ingredient_names from TrainingRun instead of DEFAULT_INGREDIENTS
-- [ ] T027 [US4] Implement `--simulate` in cmd_generate — for each generated candidate, construct composition dict from ingredient_names, run through PhysicsSimulationWorker.submit(), collect results
-- [ ] T028 [US4] Implement `--export` in cmd_generate — write CSV with columns: ingredient percentages + simulated property values (if --simulate). Use pandas DataFrame.to_csv()
-- [ ] T029 [US4] Implement `--exclude` and `--require` in cmd_generate — pass to CandidateGenerator.generate_with_constraints(), validate that constraint ingredients exist in the trained model's ingredient_names
+- [x] T024 [US4] Update `generate` subcommand in cli.py — add `--model`, `--simulate`, `--export`, `--exclude` (repeatable), `--require` (repeatable) args
+- [x] T025 [US4] Implement trained model loading in cmd_generate — load latest TrainingRun from DB, instantiate GenerativeEngine with model_path and ingredient_names from TrainingRun record
+- [x] T026 [US4] Update GenerativeEngine.__init__() in src/generative/engine.py — accept optional model_path parameter, load weights if provided, use ingredient_names from TrainingRun instead of DEFAULT_INGREDIENTS
+- [x] T027 [US4] Implement `--simulate` in cmd_generate — for each generated candidate, construct composition dict from ingredient_names, run through PhysicsSimulationWorker.submit(), collect results
+- [x] T028 [US4] Implement `--export` in cmd_generate — write CSV with columns: ingredient percentages + simulated property values (if --simulate). Use pandas DataFrame.to_csv()
+- [x] T029 [US4] Implement `--exclude` and `--require` in cmd_generate — pass to CandidateGenerator.generate_with_constraints(), validate that constraint ingredients exist in the trained model's ingredient_names
 
 **Checkpoint**: Full pipeline works: `cli.py generate -n 50 --simulate --export results.csv`
 
@@ -118,10 +118,10 @@
 
 **Purpose**: Final integration, validation, and edge case hardening
 
-- [ ] T030 Add `--help` text and usage examples to all CLI subcommands in cli.py
-- [ ] T031 Run quickstart.md verification scenarios V1-V4 and fix any failures
-- [ ] T032 Validate SC-003: generated candidates from trained model show ingredient distributions matching training data within 15% deviation
-- [ ] T033 Validate SC-004: at least 80% of generated candidates pass composition validation
+- [x] T030 Add `--help` text and usage examples to all CLI subcommands in cli.py
+- [x] T031 Run quickstart.md verification scenarios V1-V4 and fix any failures
+- [x] T032 Validate SC-003: generated candidates from trained model show ingredient distributions matching training data within 15% deviation
+- [x] T033 Validate SC-004: at least 80% of generated candidates pass composition validation
 
 ---
 

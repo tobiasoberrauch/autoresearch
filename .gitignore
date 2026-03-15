@@ -26,3 +26,15 @@ results.tsv
 # Sandbox
 sandbox
 .idea
+
+# Environment
+.env
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+
+# Trained model weights (large binary files)
+models/gan/*.pt

@@ -458,14 +458,23 @@ def _register_all(dispatcher):
 
 
 def main():
+    _F = argparse.RawDescriptionHelpFormatter
+
     parser = argparse.ArgumentParser(
         prog="autoresearch",
-        description="Physics simulation backend CLI",
+        description="Material discovery CLI — simulation, GAN training, and candidate generation",
+        formatter_class=_F,
+        epilog="Workflow: ingredients create → data import → train → generate --simulate --export",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # simulate
-    p_sim = sub.add_parser("simulate", help="Run a physics simulation")
+    p_sim = sub.add_parser("simulate", help="Run a physics simulation",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py simulate -c \'{"Natural Rubber":60,"Carbon Black N330":25,"ZnO":5,"Sulfur":10}\' -d polymer\n'
+               '  uv run cli.py simulate -c \'{"Fe":70,"Cr":20,"Ni":10}\' -d alloy --tier detailed\n'
+               '  uv run cli.py simulate -c \'{"SiO2":60,"Al2O3":40}\' -d ceramic -a high')
     p_sim.add_argument("--composition", "-c", required=True,
                        help='JSON composition, e.g. \'{"Polyethylene":60,"Polypropylene":40}\'')
     p_sim.add_argument("--domain", "-d", default="polymer",
@@ -482,17 +491,28 @@ def main():
     p_sim.set_defaults(func=cmd_simulate)
 
     # backends
-    p_back = sub.add_parser("backends", help="List available simulation backends")
+    p_back = sub.add_parser("backends", help="List available simulation backends",
+        epilog="Shows all registered simulation tiers (PINNs, Group Contribution, Detailed) per domain.")
     p_back.set_defaults(func=cmd_backends)
 
     # regulatory
-    p_reg = sub.add_parser("regulatory", help="Check regulatory compliance")
+    p_reg = sub.add_parser("regulatory", help="Check regulatory compliance",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py regulatory -c \'{"Natural Rubber":60,"Carbon Black N330":25,"ZnO":5,"Sulfur":10}\'\n'
+               '\nChecks REACH 2.0 SVHC, CBAM carbon footprint, and Digital Product Passport readiness.')
     p_reg.add_argument("--composition", "-c", required=True,
                        help='JSON composition')
     p_reg.set_defaults(func=cmd_regulatory)
 
     # generate
-    p_gen = sub.add_parser("generate", help="Generate candidate compositions")
+    p_gen = sub.add_parser("generate", help="Generate candidate compositions",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py generate -n 50\n'
+               '  uv run cli.py generate -n 50 --model models/gan/polymer_200ep.pt\n'
+               '  uv run cli.py generate -n 50 --require "Natural Rubber" --exclude "FKM"\n'
+               '  uv run cli.py generate -n 50 --simulate --export results.csv')
     p_gen.add_argument("--domain", "-d", default="polymer",
                        choices=["polymer", "inorganic", "alloy", "ceramic"])
     p_gen.add_argument("--engine", "-e", default="gan",
@@ -500,13 +520,13 @@ def main():
     p_gen.add_argument("--target", "-t", default=None,
                        help='JSON target properties')
     p_gen.add_argument("--count", "-n", type=int, default=100,
-                       help="Number of candidates to generate")
+                       help="Number of candidates to generate (default: 100)")
     p_gen.add_argument("--model", default=None,
-                       help="Path to a trained GAN model checkpoint")
+                       help="Path to a trained .pt model (default: latest from DB)")
     p_gen.add_argument("--simulate", action="store_true",
                        help="Run each candidate through physics simulation")
     p_gen.add_argument("--export", default=None,
-                       help="Export candidates to CSV file at this path")
+                       help="Export candidates to CSV file")
     p_gen.add_argument("--exclude", action="append", default=None,
                        help="Ingredient to exclude (repeatable)")
     p_gen.add_argument("--require", action="append", default=None,
@@ -514,48 +534,76 @@ def main():
     p_gen.set_defaults(func=cmd_generate)
 
     # health
-    p_health = sub.add_parser("health", help="Check system health")
+    p_health = sub.add_parser("health", help="Check system health",
+        epilog="Reports status of dispatcher, regulatory, generative, and MAS components.")
     p_health.set_defaults(func=cmd_health)
 
-    # ingredients (T008-T012)
-    p_ing = sub.add_parser("ingredients", help="Manage ingredient vocabulary")
+    # ingredients
+    p_ing = sub.add_parser("ingredients", help="Manage ingredient vocabulary",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py ingredients create --file ingredients.csv\n'
+               '  uv run cli.py ingredients add "Natural Rubber" --category base_polymer --cas 9006-04-6\n'
+               '  uv run cli.py ingredients list --category filler\n'
+               '  uv run cli.py ingredients remove "FKM"')
     ing_sub = p_ing.add_subparsers(dest="ingredients_command", required=True)
 
-    p_ing_create = ing_sub.add_parser("create", help="Import ingredients from CSV")
-    p_ing_create.add_argument("--file", required=True, help="Path to CSV file")
+    p_ing_create = ing_sub.add_parser("create",
+        help="Import ingredients from CSV (columns: name, category, cas_number)")
+    p_ing_create.add_argument("--file", required=True,
+        help="Path to CSV file with name,category,cas_number columns")
 
     p_ing_add = ing_sub.add_parser("add", help="Add a single ingredient")
     p_ing_add.add_argument("name", help="Ingredient name")
-    p_ing_add.add_argument("--category", required=True, help="Ingredient category")
+    p_ing_add.add_argument("--category", required=True,
+        help="Category (e.g. base_polymer, filler, curing_agent, additive, plasticizer)")
     p_ing_add.add_argument("--cas", default=None, help="CAS registry number")
 
     p_ing_list = ing_sub.add_parser("list", help="List all ingredients")
     p_ing_list.add_argument("--category", default=None, help="Filter by category")
 
-    p_ing_remove = ing_sub.add_parser("remove", help="Remove an ingredient")
+    p_ing_remove = ing_sub.add_parser("remove", help="Remove an ingredient by name")
     p_ing_remove.add_argument("name", help="Ingredient name to remove")
 
     p_ing.set_defaults(func=cmd_ingredients)
 
-    # data (T013-T017)
-    p_data = sub.add_parser("data", help="Manage training data")
+    # data
+    p_data = sub.add_parser("data", help="Manage training data",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py data import --file formulations.csv --domain polymer\n'
+               '  uv run cli.py data use-db --domain polymer\n'
+               '  uv run cli.py data stats\n'
+               '\nCSV format: wide-format where column headers are ingredient names\n'
+               'and values are percentages (must sum to ~100%).')
     data_sub = p_data.add_subparsers(dest="data_command", required=True)
 
-    p_data_import = data_sub.add_parser("import", help="Import formulations from file")
-    p_data_import.add_argument("--file", required=True, help="Path to CSV/JSON file")
-    p_data_import.add_argument("--domain", default=None, help="Material domain")
+    p_data_import = data_sub.add_parser("import",
+        help="Import formulations from wide-format CSV")
+    p_data_import.add_argument("--file", required=True,
+        help="Path to wide-format CSV (columns=ingredients, values=percentages)")
+    p_data_import.add_argument("--domain", default=None,
+        help="Material domain metadata (default: general)")
     p_data_import.add_argument("--tolerance", type=float, default=5.0,
-                               help="Percentage sum tolerance (default: 5.0)")
+        help="Percentage sum tolerance from 100%% (default: 5.0)")
 
-    p_data_usedb = data_sub.add_parser("use-db", help="Check database readiness")
+    p_data_usedb = data_sub.add_parser("use-db",
+        help="Check existing DB formulations available for training")
     p_data_usedb.add_argument("--domain", default=None, help="Filter by domain")
 
-    p_data_stats = data_sub.add_parser("stats", help="Show training data statistics")
+    p_data_stats = data_sub.add_parser("stats",
+        help="Show training data statistics (counts, top ingredients, ranges)")
 
     p_data.set_defaults(func=cmd_data)
 
-    # train (T018-T023)
-    p_train = sub.add_parser("train", help="Train the GAN model")
+    # train
+    p_train = sub.add_parser("train", help="Train the WGAN-GP model",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py train --epochs 200 --domain polymer\n'
+               '  uv run cli.py train --resume --epochs 100\n'
+               '  uv run cli.py train --epochs 50 --batch-size 64 --lr 0.0002\n'
+               '\nRequires at least 50 imported formulations. Model saved to models/gan/.')
     p_train.add_argument("--epochs", type=int, default=100,
                          help="Number of training epochs (default: 100)")
     p_train.add_argument("--batch-size", type=int, default=32,
@@ -565,9 +613,9 @@ def main():
     p_train.add_argument("--domain", default=None,
                          help="Train on formulations from this domain only")
     p_train.add_argument("--resume", action="store_true",
-                         help="Resume from last checkpoint")
+                         help="Resume from latest checkpoint for this domain")
     p_train.add_argument("--output", default=None,
-                         help="Output path for trained model")
+                         help="Custom output path for trained model weights")
     p_train.set_defaults(func=cmd_train)
 
     args = parser.parse_args()
