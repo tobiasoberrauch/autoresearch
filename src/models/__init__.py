@@ -33,6 +33,7 @@ from src.models.generative import (
     GeneratedCandidate,
 )
 from src.models.agent import SimulationAgent, AgentMessage
+from src.models.training_run import TrainingRun
 
 __all__ = [
     "Base",
@@ -76,4 +77,5 @@ __all__ = [
     "GeneratedCandidate",
     "SimulationAgent",
     "AgentMessage",
+    "TrainingRun",
 ]

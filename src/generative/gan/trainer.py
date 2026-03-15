@@ -36,8 +36,14 @@ class GANTrainer:
         return torch.tensor(data, dtype=torch.float32, device=self.device)
 
     def train(self, real_data: torch.Tensor, epochs: int = 100,
-              batch_size: int = 32) -> dict:
-        """Train the WGAN-GP model."""
+              batch_size: int = 32,
+              progress_callback=None) -> dict:
+        """Train the WGAN-GP model.
+
+        Args:
+            progress_callback: Optional callable(epoch, epochs_total, critic_loss, gen_loss)
+                               called after each epoch.
+        """
         start = time.monotonic()
         n_samples = real_data.size(0)
         losses = {"critic": [], "generator": []}
@@ -74,8 +80,14 @@ class GANTrainer:
                 losses["critic"].append(critic_loss.item())
                 losses["generator"].append(gen_loss.item())
 
+            c_loss = losses["critic"][-1] if losses["critic"] else 0
+            g_loss = losses["generator"][-1] if losses["generator"] else 0
+
+            if progress_callback:
+                progress_callback(epoch + 1, epochs, c_loss, g_loss)
+
             if (epoch + 1) % 20 == 0:
-                logger.info(f"Epoch {epoch+1}/{epochs} | Critic: {losses['critic'][-1]:.4f} | Gen: {losses['generator'][-1]:.4f}")
+                logger.info(f"Epoch {epoch+1}/{epochs} | Critic: {c_loss:.4f} | Gen: {g_loss:.4f}")
 
         elapsed = time.monotonic() - start
         return {

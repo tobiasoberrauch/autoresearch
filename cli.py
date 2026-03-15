@@ -7,7 +7,16 @@ Usage:
     uv run cli.py backends
     uv run cli.py regulatory --composition '{"Polyethylene":60,"Polypropylene":40}'
     uv run cli.py generate --domain polymer --engine gan
+    uv run cli.py generate --domain polymer --engine gan --simulate --export candidates.csv
     uv run cli.py health
+    uv run cli.py ingredients create --file ingredients.csv
+    uv run cli.py ingredients add "Polyethylene" --category polymer --cas 9002-88-4
+    uv run cli.py ingredients list --category polymer
+    uv run cli.py ingredients remove "Polyethylene"
+    uv run cli.py data import --file formulations.csv --domain polymer
+    uv run cli.py data use-db --domain polymer
+    uv run cli.py data stats
+    uv run cli.py train --epochs 200 --batch-size 64 --lr 0.0001 --domain polymer
 """
 import argparse
 import asyncio
@@ -125,8 +134,13 @@ def cmd_generate(args):
         if args.target:
             constraints = json.loads(args.target)
 
-        excluded = constraints.get("excluded_ingredients")
-        required = constraints.get("required_ingredients")
+        # CLI --exclude / --require override JSON constraints
+        excluded = list(args.exclude) if args.exclude else constraints.get("excluded_ingredients")
+        required = list(args.require) if args.require else constraints.get("required_ingredients")
+
+        # If a model path is provided, recreate engine with it
+        if args.model:
+            engine = GenerativeEngine(model_path=args.model)
 
         if args.engine == "gan":
             result = await engine.generate_candidates(
@@ -140,6 +154,35 @@ def cmd_generate(args):
                 num_candidates=args.count,
                 refine_top_k=min(args.count, 10),
             )
+
+        # Optionally simulate each candidate through physics backend
+        if args.simulate:
+            from src.physics.worker import PhysicsSimulationWorker
+            worker = PhysicsSimulationWorker()
+            candidates = result.get("candidates", result if isinstance(result, list) else [])
+            for idx, candidate in enumerate(candidates):
+                composition = candidate.get("composition", candidate)
+                try:
+                    job = await worker.submit(
+                        composition=composition,
+                        material_domain=args.domain,
+                    )
+                    sim_result = await worker.wait_for_result(job.id, timeout=120)
+                    candidate["simulation"] = {
+                        "status": sim_result.status,
+                        "results": sim_result.results,
+                    }
+                except Exception as e:
+                    candidate["simulation"] = {"status": "error", "error": str(e)}
+
+        # Optionally export to CSV
+        if args.export:
+            import pandas as pd
+            candidates = result.get("candidates", result if isinstance(result, list) else [])
+            df = pd.json_normalize(candidates)
+            df.to_csv(args.export, index=False)
+            print(f"Exported {len(df)} candidates to {args.export}")
+            return 0
 
         print(json.dumps(result, indent=2, default=str))
         return 0
@@ -197,6 +240,196 @@ def cmd_health(args):
 
     print(json.dumps(status, indent=2))
     return 0
+
+
+# ---------------------------------------------------------------------------
+# ingredients subcommand (T008-T012)
+# ---------------------------------------------------------------------------
+
+def cmd_ingredients(args):
+    if args.ingredients_command == 'create':
+        return cmd_ingredients_create(args)
+    elif args.ingredients_command == 'add':
+        return cmd_ingredients_add(args)
+    elif args.ingredients_command == 'list':
+        return cmd_ingredients_list(args)
+    elif args.ingredients_command == 'remove':
+        return cmd_ingredients_remove(args)
+
+
+def cmd_ingredients_create(args):
+    async def _run():
+        from src.services.ingredient_service import IngredientService
+        svc = IngredientService()
+        result = await svc.create_from_csv(args.file)
+        if "error" in result:
+            print(f"Error: {result['error']}")
+            return 1
+        print(f"Imported {result['imported']} ingredients")
+        if result['skipped']:
+            print(f"Skipped {len(result['skipped'])} duplicates: {', '.join(result['skipped'])}")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_ingredients_add(args):
+    async def _run():
+        from src.services.ingredient_service import IngredientService
+        svc = IngredientService()
+        result = await svc.add(args.name, args.category, args.cas)
+        if result.get("duplicate"):
+            print(f"Warning: {result['error']}")
+            return 1
+        print(f"Added: {result['name']} ({result['category']})")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_ingredients_list(args):
+    async def _run():
+        from src.services.ingredient_service import IngredientService
+        svc = IngredientService()
+        ingredients = await svc.list_all(args.category)
+        if not ingredients:
+            print("No ingredients found.")
+            return 0
+        print(f"{'Name':<30} {'Category':<20} {'CAS'}")
+        print("-" * 65)
+        for i in ingredients:
+            cas = i['cas_number'] or ''
+            print(f"{i['name']:<30} {i['category']:<20} {cas}")
+        print(f"\n{len(ingredients)} total")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_ingredients_remove(args):
+    async def _run():
+        from src.services.ingredient_service import IngredientService
+        svc = IngredientService()
+        result = await svc.remove(args.name)
+        if "error" in result:
+            print(f"Error: {result['error']}")
+            return 1
+        print(f"Removed: {result['removed']}")
+        if result['affected_formulations'] > 0:
+            print(f"Warning: {result['affected_formulations']} formulations reference this ingredient")
+        return 0
+    return asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# data subcommand (T013-T017)
+# ---------------------------------------------------------------------------
+
+def cmd_data(args):
+    if args.data_command == 'import':
+        return cmd_data_import(args)
+    elif args.data_command == 'use-db':
+        return cmd_data_use_db(args)
+    elif args.data_command == 'stats':
+        return cmd_data_stats(args)
+
+
+def cmd_data_import(args):
+    async def _run():
+        from src.services.formulation_import import FormulationImportService
+        svc = FormulationImportService()
+        result = await svc.import_file(args.file, args.domain, args.tolerance)
+        if "error" in result:
+            print(f"Error: {result['error']}")
+            return 1
+        print(f"Import complete:")
+        print(f"  Total rows: {result['total_rows']}")
+        print(f"  Imported:   {result['imported']}")
+        print(f"  Skipped:    {result['skipped']}")
+        if result.get('skipped_details'):
+            for s in result['skipped_details'][:5]:
+                print(f"    Row {s['row']}: {s['reason']}")
+        if result.get('auto_added_ingredients'):
+            print(f"  Auto-added ingredients: {len(result['auto_added_ingredients'])} (unknown category)")
+            for name in result['auto_added_ingredients']:
+                print(f"    - {name}")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_data_use_db(args):
+    async def _run():
+        from src.services.formulation_import import FormulationImportService
+        svc = FormulationImportService()
+        stats = await svc.get_stats(args.domain)
+        total = stats.get('total_formulations', 0)
+        print(f"Found {total} formulations in database (domain: {args.domain or 'all'})")
+        if total > 0:
+            print("Ready for training.")
+        else:
+            print("No formulations found. Import with: cli.py data import --file formulations.csv")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_data_stats(args):
+    async def _run():
+        from src.services.formulation_import import FormulationImportService
+        svc = FormulationImportService()
+        stats = await svc.get_stats()
+        total = stats.get('total_formulations', 0)
+        if total == 0:
+            print(stats.get('message', 'No training data.'))
+            return 0
+        print("Training Data Summary:")
+        print(f"  Total formulations: {total}")
+        print(f"  Unique ingredients: {stats.get('unique_ingredients', 0)}")
+        print(f"  Domain: {stats.get('domain', 'all')}")
+        top = stats.get('top_ingredients', [])
+        if top:
+            print(f"\n  Top ingredients by frequency:")
+            for ing in top:
+                print(f"    {ing['name']:<30} {ing['frequency_pct']}% of formulations")
+        return 0
+    return asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# train subcommand (T018-T023)
+# ---------------------------------------------------------------------------
+
+def cmd_train(args):
+    async def _run():
+        from src.services.training_service import TrainingService
+        svc = TrainingService()
+
+        def progress(epoch, total, c_loss, g_loss):
+            print(f"  Epoch {epoch:>4}/{total}  critic_loss: {c_loss:.4f}  gen_loss: {g_loss:.4f}")
+
+        print(f"Loading training data...")
+        result = await svc.train(
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            lr=args.lr,
+            domain=args.domain,
+            resume=args.resume,
+            output_path=args.output,
+            progress_callback=progress,
+        )
+
+        if "error" in result:
+            print(f"Error: {result['error']}")
+            return 1
+
+        status = result['status']
+        if status == 'completed':
+            print(f"\nTraining complete in {result.get('elapsed_seconds', 0)}s")
+            print(f"Model saved: {result['model_path']}")
+            print(f"Training run ID: {result['training_run_id']}")
+        elif status == 'interrupted':
+            print(f"\n{result['message']}")
+        else:
+            print(f"\nTraining failed: {result.get('error', 'unknown')}")
+            return 1
+        return 0
+    return asyncio.run(_run())
 
 
 def _register_all(dispatcher):
@@ -268,11 +501,74 @@ def main():
                        help='JSON target properties')
     p_gen.add_argument("--count", "-n", type=int, default=100,
                        help="Number of candidates to generate")
+    p_gen.add_argument("--model", default=None,
+                       help="Path to a trained GAN model checkpoint")
+    p_gen.add_argument("--simulate", action="store_true",
+                       help="Run each candidate through physics simulation")
+    p_gen.add_argument("--export", default=None,
+                       help="Export candidates to CSV file at this path")
+    p_gen.add_argument("--exclude", action="append", default=None,
+                       help="Ingredient to exclude (repeatable)")
+    p_gen.add_argument("--require", action="append", default=None,
+                       help="Ingredient to require (repeatable)")
     p_gen.set_defaults(func=cmd_generate)
 
     # health
     p_health = sub.add_parser("health", help="Check system health")
     p_health.set_defaults(func=cmd_health)
+
+    # ingredients (T008-T012)
+    p_ing = sub.add_parser("ingredients", help="Manage ingredient vocabulary")
+    ing_sub = p_ing.add_subparsers(dest="ingredients_command", required=True)
+
+    p_ing_create = ing_sub.add_parser("create", help="Import ingredients from CSV")
+    p_ing_create.add_argument("--file", required=True, help="Path to CSV file")
+
+    p_ing_add = ing_sub.add_parser("add", help="Add a single ingredient")
+    p_ing_add.add_argument("name", help="Ingredient name")
+    p_ing_add.add_argument("--category", required=True, help="Ingredient category")
+    p_ing_add.add_argument("--cas", default=None, help="CAS registry number")
+
+    p_ing_list = ing_sub.add_parser("list", help="List all ingredients")
+    p_ing_list.add_argument("--category", default=None, help="Filter by category")
+
+    p_ing_remove = ing_sub.add_parser("remove", help="Remove an ingredient")
+    p_ing_remove.add_argument("name", help="Ingredient name to remove")
+
+    p_ing.set_defaults(func=cmd_ingredients)
+
+    # data (T013-T017)
+    p_data = sub.add_parser("data", help="Manage training data")
+    data_sub = p_data.add_subparsers(dest="data_command", required=True)
+
+    p_data_import = data_sub.add_parser("import", help="Import formulations from file")
+    p_data_import.add_argument("--file", required=True, help="Path to CSV/JSON file")
+    p_data_import.add_argument("--domain", default=None, help="Material domain")
+    p_data_import.add_argument("--tolerance", type=float, default=5.0,
+                               help="Percentage sum tolerance (default: 5.0)")
+
+    p_data_usedb = data_sub.add_parser("use-db", help="Check database readiness")
+    p_data_usedb.add_argument("--domain", default=None, help="Filter by domain")
+
+    p_data_stats = data_sub.add_parser("stats", help="Show training data statistics")
+
+    p_data.set_defaults(func=cmd_data)
+
+    # train (T018-T023)
+    p_train = sub.add_parser("train", help="Train the GAN model")
+    p_train.add_argument("--epochs", type=int, default=100,
+                         help="Number of training epochs (default: 100)")
+    p_train.add_argument("--batch-size", type=int, default=32,
+                         help="Training batch size (default: 32)")
+    p_train.add_argument("--lr", type=float, default=1e-4,
+                         help="Learning rate (default: 1e-4)")
+    p_train.add_argument("--domain", default=None,
+                         help="Train on formulations from this domain only")
+    p_train.add_argument("--resume", action="store_true",
+                         help="Resume from last checkpoint")
+    p_train.add_argument("--output", default=None,
+                         help="Output path for trained model")
+    p_train.set_defaults(func=cmd_train)
 
     args = parser.parse_args()
     sys.exit(args.func(args))
