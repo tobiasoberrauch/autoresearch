@@ -38,3 +38,6 @@ sandbox
 
 # Trained model weights (large binary files)
 models/gan/*.pt
+
+# Downloaded data files
+data/downloads/

@@ -17,6 +17,12 @@ Usage:
     uv run cli.py data use-db --domain polymer
     uv run cli.py data stats
     uv run cli.py train --epochs 200 --batch-size 64 --lr 0.0001 --domain polymer
+    uv run cli.py crawl search "rubber formulation" --domain polymer
+    uv run cli.py crawl inspect "https://kaggle.com/datasets/user/rubber"
+    uv run cli.py crawl download "https://kaggle.com/datasets/user/rubber" --file formulations.csv
+    uv run cli.py crawl preview data/downloads/formulations.csv
+    uv run cli.py crawl catalog list --domain polymer
+    uv run cli.py crawl catalog status
 """
 import argparse
 import asyncio
@@ -432,6 +438,212 @@ def cmd_train(args):
     return asyncio.run(_run())
 
 
+# ---------------------------------------------------------------------------
+# crawl subcommand (004-data-source-crawler)
+# ---------------------------------------------------------------------------
+
+def cmd_crawl(args):
+    if args.crawl_command == 'search':
+        return cmd_crawl_search(args)
+    elif args.crawl_command == 'inspect':
+        return cmd_crawl_inspect(args)
+    elif args.crawl_command == 'download':
+        return cmd_crawl_download(args)
+    elif args.crawl_command == 'preview':
+        return cmd_crawl_preview(args)
+    elif args.crawl_command == 'catalog':
+        return cmd_crawl_catalog(args)
+
+
+def cmd_crawl_search(args):
+    async def _run():
+        from src.crawler.search import SearchService
+        svc = SearchService()
+        keywords = args.keywords
+        print(f"Searching: {', '.join(svc.adapters.keys())}...")
+        results = await svc.search(
+            keywords=keywords,
+            domain=args.domain,
+            platform=args.platform,
+            limit=args.limit,
+        )
+        if not results:
+            print("\nNo results found. Try broader search terms.")
+            return 1
+        print(f"\nFound {len(results)} data sources:\n")
+        print(f"{'#':<4} {'Score':<6} {'Name':<40} {'Format':<8} {'Records':<8} URL")
+        print("-" * 110)
+        for i, r in enumerate(results, 1):
+            name = (r['name'][:37] + '...') if len(r['name']) > 40 else r['name']
+            fmt = r.get('data_format') or '?'
+            records = r.get('estimated_records')
+            rec_str = f"{records:,}" if records else '?'
+            score = r.get('relevance_score', 0)
+            print(f"{i:<4} {score:<6} {name:<40} {fmt:<8} {rec_str:<8} {r['url']}")
+        print(f"\n{len(results)} sources found. Use 'crawl inspect <url>' to see files.")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_crawl_inspect(args):
+    async def _run():
+        from src.crawler.inspector import PageInspector
+        inspector = PageInspector()
+        url = args.url
+        print(f"Inspecting: {url}")
+        print(f"Crawling (depth: {args.depth})...")
+        files = await inspector.inspect(url, depth=args.depth)
+        if not files:
+            print("\nNo data files found.")
+            return 1
+        print(f"\nFound {len(files)} data files:\n")
+        print(f"{'#':<4} {'Name':<30} {'Format':<8} {'Size':<10} {'Rows':<8} {'Cols':<6}")
+        print("-" * 70)
+        for i, f in enumerate(files, 1):
+            name = (f['name'][:27] + '...') if len(f['name']) > 30 else f['name']
+            fmt = f.get('format', '?')
+            size = f.get('size_bytes')
+            size_str = _format_size(size) if size else '?'
+            rows = f.get('row_count')
+            rows_str = str(rows) if rows else '?'
+            cols = f.get('column_count')
+            cols_str = str(cols) if cols else '?'
+            print(f"{i:<4} {name:<30} {fmt:<8} {size_str:<10} {rows_str:<8} {cols_str:<6}")
+        print(f"\nUse 'crawl download <url> [--file <name>]' to download.")
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_crawl_download(args):
+    async def _run():
+        from src.crawler.downloader import FileDownloader
+        from src.crawler.compatibility import CompatibilityChecker
+        dl = FileDownloader()
+        checker = CompatibilityChecker()
+
+        if args.all:
+            results = await dl.download_all(args.url, output_dir=args.output)
+        elif args.file:
+            results = [await dl.download(
+                file_url=args.url,
+                output_dir=args.output,
+                filename=args.file,
+            )]
+        else:
+            print("Specify --file <name> or --all to download.")
+            return 1
+
+        for r in results:
+            if "error" in r:
+                print(f"Error: {r['error']}")
+                continue
+            if r.get('warning'):
+                print(f"Warning: {r['warning']}")
+            print(f"Saved to: {r['local_path']} ({_format_size(r.get('size_bytes', 0))})")
+
+            # Auto-preview + compatibility check
+            local = r.get('local_path')
+            if local and local.endswith(('.csv', '.tsv', '.xlsx', '.xls')):
+                result = checker.check(local)
+                _print_preview(result)
+
+        return 0
+    return asyncio.run(_run())
+
+
+def cmd_crawl_preview(args):
+    from src.crawler.compatibility import CompatibilityChecker
+    checker = CompatibilityChecker()
+    try:
+        result = checker.check(args.file_path)
+    except Exception as e:
+        print(f"Error: {e}")
+        return 1
+    import os
+    size = os.path.getsize(args.file_path)
+    print(f"File: {args.file_path} ({_format_size(size)})")
+    ext = args.file_path.rsplit('.', 1)[-1].lower() if '.' in args.file_path else 'unknown'
+    fmt = {'csv': 'CSV', 'tsv': 'TSV', 'xlsx': 'Excel', 'xls': 'Excel', 'json': 'JSON'}.get(ext, ext)
+    print(f"Format: {fmt} (delimiter: {result.get('delimiter', 'N/A')})")
+    print(f"Rows: {result.get('row_count', '?')} | Columns: {result.get('column_count', '?')}")
+    _print_preview(result)
+    print(f"\nTo import: cli.py data import --file {args.file_path} --domain <domain>")
+    return 0
+
+
+def cmd_crawl_catalog(args):
+    async def _run():
+        from src.crawler.catalog import CatalogService
+        svc = CatalogService()
+
+        if args.catalog_command == 'list':
+            sources = await svc.list_sources(domain=args.domain, status=args.status)
+            if not sources:
+                print("Catalog is empty.")
+                return 0
+            print(f"Data Source Catalog ({len(sources)} sources):\n")
+            print(f"{'#':<4} {'Status':<12} {'Score':<6} {'Name':<40} {'Domain':<10} {'Files'}")
+            print("-" * 85)
+            for i, s in enumerate(sources, 1):
+                name = (s['name'][:37] + '...') if len(s['name']) > 40 else s['name']
+                score = s.get('relevance_score') or 0
+                print(f"{i:<4} {s['status']:<12} {score:<6} {name:<40} {s.get('domain', ''):<10} {s.get('file_count', 0)}")
+            return 0
+
+        elif args.catalog_command == 'search':
+            sources = await svc.search_sources(args.catalog_keywords)
+            if not sources:
+                print(f'No sources matching "{args.catalog_keywords}".')
+                return 0
+            print(f'Found {len(sources)} sources matching "{args.catalog_keywords}":\n')
+            for i, s in enumerate(sources, 1):
+                print(f"  {i}. [{s['status']}] {s['name']} — {s['url']}")
+            return 0
+
+        elif args.catalog_command == 'status':
+            summary = await svc.get_status_summary()
+            print("Catalog Summary:")
+            print(f"  Total sources:    {summary['total']}")
+            print(f"  Discovered:       {summary['discovered']}")
+            print(f"  Downloaded:       {summary['downloaded']}")
+            print(f"  Imported:         {summary['imported']}")
+            print(f"  Unavailable:      {summary['unavailable']}")
+            return 0
+
+    return asyncio.run(_run())
+
+
+def _print_preview(result):
+    """Print compatibility check result with preview rows."""
+    preview = result.get('preview', [])
+    columns = result.get('columns', [])
+    if columns:
+        print(f"\nFirst {len(preview)} rows:")
+        # Truncated column display
+        col_display = [c[:15] for c in columns[:8]]
+        print("  ".join(f"{c:<15}" for c in col_display))
+        for row in preview[:5]:
+            vals = [str(row.get(c, ''))[:15] for c in columns[:8]]
+            print("  ".join(f"{v:<15}" for v in vals))
+
+    score = result.get('score', 0)
+    label = "likely formulation data" if score >= 70 else "possible formulation data" if score >= 30 else "unlikely formulation data"
+    print(f"\nCompatibility: {score}/100 ({label})")
+    for reason in result.get('reasons', []):
+        print(f"  - {reason}")
+
+
+def _format_size(size_bytes):
+    """Format bytes as human-readable string."""
+    if not size_bytes:
+        return "0 B"
+    for unit in ['B', 'KB', 'MB', 'GB']:
+        if size_bytes < 1024:
+            return f"{size_bytes:.1f} {unit}" if unit != 'B' else f"{size_bytes} B"
+        size_bytes /= 1024
+    return f"{size_bytes:.1f} TB"
+
+
 def _register_all(dispatcher):
     """Register all available tiers with the dispatcher."""
     tier_imports = [
@@ -617,6 +829,90 @@ def main():
     p_train.add_argument("--output", default=None,
                          help="Custom output path for trained model weights")
     p_train.set_defaults(func=cmd_train)
+
+    # crawl
+    p_crawl = sub.add_parser("crawl", help="Search, inspect, download data sources",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl search "rubber formulation" --domain polymer\n'
+               '  uv run cli.py crawl inspect "https://kaggle.com/datasets/user/rubber"\n'
+               '  uv run cli.py crawl download "https://example.com/data" --file formulations.csv\n'
+               '  uv run cli.py crawl preview data/downloads/formulations.csv\n'
+               '  uv run cli.py crawl catalog list --domain polymer\n'
+               '  uv run cli.py crawl catalog status\n'
+               '\nWorkflow: crawl search → crawl inspect → crawl download → data import')
+    crawl_sub = p_crawl.add_subparsers(dest="crawl_command", required=True)
+
+    p_crawl_search = crawl_sub.add_parser("search",
+        help="Search data repositories for material datasets",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl search "polymer formulation composition" --domain polymer\n'
+               '  uv run cli.py crawl search "rubber compound recipe" --platform kaggle\n'
+               '  uv run cli.py crawl search "alloy composition" --domain alloy --limit 10')
+    p_crawl_search.add_argument("keywords", help="Search keywords")
+    p_crawl_search.add_argument("--domain", default=None,
+        help="Material domain filter (e.g. polymer, alloy, ceramic)")
+    p_crawl_search.add_argument("--platform", default=None,
+        choices=["kaggle", "huggingface", "zenodo", "web"],
+        help="Limit to specific platform (default: all)")
+    p_crawl_search.add_argument("--limit", type=int, default=20,
+        help="Maximum results (default: 20)")
+
+    p_crawl_inspect = crawl_sub.add_parser("inspect",
+        help="Discover files in a data source",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl inspect "https://kaggle.com/datasets/user/rubber-formulations"\n'
+               '  uv run cli.py crawl inspect "https://zenodo.org/record/12345" --depth 3')
+    p_crawl_inspect.add_argument("url", help="Data source URL")
+    p_crawl_inspect.add_argument("--depth", type=int, default=2,
+        help="Max link depth to follow (default: 2, max: 3)")
+
+    p_crawl_download = crawl_sub.add_parser("download",
+        help="Download data files from a source",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl download "https://example.com/data" --file formulations.csv\n'
+               '  uv run cli.py crawl download "https://example.com/data" --all\n'
+               '  uv run cli.py crawl download "https://example.com/data" --file data.csv --output ./my-data/')
+    p_crawl_download.add_argument("url", help="Data source URL")
+    p_crawl_download.add_argument("--file", default=None,
+        help="Specific file name to download")
+    p_crawl_download.add_argument("--all", action="store_true",
+        help="Download all data files from this source")
+    p_crawl_download.add_argument("--output", default=None,
+        help="Download directory (default: data/downloads/)")
+
+    p_crawl_preview = crawl_sub.add_parser("preview",
+        help="Preview and assess a local data file",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl preview data/downloads/formulations.csv')
+    p_crawl_preview.add_argument("file_path", help="Path to local data file")
+
+    p_crawl_catalog = crawl_sub.add_parser("catalog",
+        help="Manage data source catalog",
+        formatter_class=_F,
+        epilog='Examples:\n'
+               '  uv run cli.py crawl catalog list\n'
+               '  uv run cli.py crawl catalog list --domain polymer --status downloaded\n'
+               '  uv run cli.py crawl catalog search "rubber"\n'
+               '  uv run cli.py crawl catalog status')
+    catalog_sub = p_crawl_catalog.add_subparsers(dest="catalog_command", required=True)
+
+    p_cat_list = catalog_sub.add_parser("list", help="List all cataloged sources")
+    p_cat_list.add_argument("--domain", default=None, help="Filter by domain")
+    p_cat_list.add_argument("--status", default=None,
+        choices=["discovered", "downloaded", "imported", "unavailable"],
+        help="Filter by status")
+
+    p_cat_search = catalog_sub.add_parser("search", help="Search catalog by keyword")
+    p_cat_search.add_argument("catalog_keywords", help="Search keywords")
+
+    p_cat_status = catalog_sub.add_parser("status", help="Show catalog summary")
+
+    p_crawl.set_defaults(func=cmd_crawl)
 
     args = parser.parse_args()
     sys.exit(args.func(args))

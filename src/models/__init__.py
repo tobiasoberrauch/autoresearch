@@ -34,6 +34,9 @@ from src.models.generative import (
 )
 from src.models.agent import SimulationAgent, AgentMessage
 from src.models.training_run import TrainingRun
+from src.models.data_source import DataSource
+from src.models.data_file import DataFile
+from src.models.search_query import SearchQuery, search_query_sources
 
 __all__ = [
     "Base",
@@ -78,4 +81,8 @@ __all__ = [
     "SimulationAgent",
     "AgentMessage",
     "TrainingRun",
+    "DataSource",
+    "DataFile",
+    "SearchQuery",
+    "search_query_sources",
 ]
