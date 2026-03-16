@@ -1,10 +1,11 @@
 [project]
 name = "autoresearch"
 version = "0.1.0"
-description = "Autonomous pretraining research swarm"
+description = "Autonomous pretraining research swarm & material discovery platform"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
+    # --- Core ML / autoresearch ---
     "kernels>=0.11.7",
     "matplotlib>=3.10.8",
     "numpy>=2.2.6",
@@ -14,14 +15,63 @@ dependencies = [
     "rustbpe>=0.1.0",
     "tiktoken>=0.11.0",
     "torch==2.9.1",
+    # --- Material Discovery API ---
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "python-multipart>=0.0.18",
+    # --- Database ---
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "pgvector>=0.3.6",
+    # --- Cache ---
+    "redis>=5.2.0",
+    # --- ML Prediction ---
+    "scikit-learn>=1.6.0",
+    "xgboost>=2.1.0",
+    # --- Document Extraction ---
+    "pdfplumber>=0.11.0",
+    "pytesseract>=0.3.13",
+    # --- Agent Orchestration ---
+    "langchain-core>=0.3.0",
+    # --- Web Crawling ---
+    "beautifulsoup4>=4.12.0",
+    # --- Testing ---
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.28.0",
+]
+
+[project.optional-dependencies]
+physics = [
+    "deepxde>=1.13.0",
+    "rdkit>=2024.3.1",
+    "lammps>=2024.8.29",
+    "pylammpsmpi>=0.2.0",
+    "ase>=3.27.0",
+    "pyscf>=2.12.0",
+    "pycalphad>=0.11.0",
+]
+xai = [
+    "shap>=0.51.0",
+    # captum excluded: requires numpy<2.0, conflicts with numpy>=2.2.6
+    # XAI code uses estimation fallback when captum is unavailable
+]
+agents = [
+    "fasta2a>=0.6.0",
 ]
 
 [tool.uv.sources]
 torch = [
-    { index = "pytorch-cu128" },
+    { index = "pytorch-cu128", marker = "sys_platform == 'linux'" },
 ]
 
 [[tool.uv.index]]
 name = "pytorch-cu128"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
+
+[tool.uv]
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]

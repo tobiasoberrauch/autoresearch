@@ -21,3 +21,28 @@ dev/
 
 # Results file
 results.tsv
+
+
+# Sandbox
+sandbox
+.idea
+
+# Claude Code / Claude Flow runtime
+.claude/
+.claude-flow/
+.swarm/
+
+# Environment
+.env
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+
+# Trained model weights (large binary files)
+models/gan/*.pt
+
+# Downloaded data files
+data/downloads/
